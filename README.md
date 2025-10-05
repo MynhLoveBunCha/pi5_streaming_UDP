@@ -1,4 +1,4 @@
-# PiCamera2 Flask Dashboard
+# PiCamera2 Flask Dashboard: Remote USB Camera Streaming & ORB Object Tracking
 
 This project hosts a lightweight Flask dashboard that captures frames from a Raspberry Pi camera (or USB webcam exposed through PiCamera2) and serves them as an MJPEG stream. The landing page shows the live feed, current CPU/GPU temperatures, lets you capture still images on demand, and now supports ORB-based object tracking with a user-defined region of interest (ROI).
 
