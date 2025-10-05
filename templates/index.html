@@ -1,0 +1,527 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Raspberry Pi 5 Camera Dashboard</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: rgba(250, 250, 252, 0.95);
+        --fg: #1f2933;
+        --accent: #2d7ff9;
+        --accent-dark: #1b5cc7;
+        --card: rgba(255, 255, 255, 0.82);
+        --border: rgba(15, 23, 42, 0.08);
+      }
+
+      body {
+        margin: 0;
+        font-family: "Inter", "Segoe UI", sans-serif;
+        background: var(--bg);
+        color: var(--fg);
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 2rem 1rem;
+      }
+
+      .container {
+        width: min(960px, 100%);
+        display: grid;
+        gap: 1.5rem;
+      }
+
+      header {
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+      }
+
+      header h1 {
+        margin: 0;
+        font-size: clamp(1.75rem, 2vw + 1.25rem, 2.5rem);
+        font-weight: 700;
+      }
+
+      header p {
+        margin: 0;
+        max-width: 60ch;
+        line-height: 1.5;
+        color: rgba(31, 41, 51, 0.75);
+      }
+
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        padding: 1.5rem;
+        box-shadow: 0 25px 50px -20px rgba(9, 17, 34, 0.25);
+        backdrop-filter: blur(14px);
+      }
+
+      .stream {
+        display: grid;
+        gap: 1rem;
+      }
+
+      .video-wrapper {
+        position: relative;
+        border-radius: 16px;
+        overflow: hidden;
+        border: 1px solid rgba(15, 23, 42, 0.1);
+        aspect-ratio: 4 / 3;
+        background: #101623;
+      }
+
+      .video-wrapper img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+        pointer-events: none;
+      }
+
+      .video-wrapper canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+
+      .overlay {
+        cursor: crosshair;
+        touch-action: none;
+      }
+
+      .controls {
+        display: grid;
+        gap: 0.75rem;
+      }
+
+      .control-group {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      button {
+        appearance: none;
+        border: none;
+        border-radius: 12px;
+        padding: 0.75rem 1.5rem;
+        background: linear-gradient(135deg, var(--accent), var(--accent-dark));
+        color: white;
+        font-size: 1rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: transform 0.15s ease, box-shadow 0.15s ease;
+      }
+
+      button:disabled {
+        opacity: 0.6;
+        cursor: wait;
+        transform: none;
+      }
+
+      button:hover:not(:disabled) {
+        transform: translateY(-1px);
+        box-shadow: 0 15px 25px -15px rgba(45, 127, 249, 0.75);
+      }
+
+      .status {
+        font-size: 0.95rem;
+        color: rgba(31, 41, 51, 0.75);
+        margin: 0;
+      }
+
+      .metrics {
+        display: grid;
+        gap: 1rem;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      }
+
+      .metric-card {
+        border-radius: 16px;
+        padding: 1.25rem;
+        border: 1px solid rgba(15, 23, 42, 0.08);
+        background: rgba(255, 255, 255, 0.68);
+        backdrop-filter: blur(18px);
+        display: grid;
+        gap: 0.5rem;
+      }
+
+      .metric-subtext {
+        font-size: 0.95rem;
+        color: rgba(31, 41, 51, 0.6);
+      }
+
+      .metric-label {
+        font-size: 0.95rem;
+        color: rgba(31, 41, 51, 0.65);
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+      }
+
+      .metric-value {
+        font-size: clamp(1.5rem, 2vw + 1rem, 2.5rem);
+        font-weight: 700;
+      }
+
+      .metric-value span.unit {
+        font-size: 0.9rem;
+        font-weight: 500;
+        margin-left: 0.25rem;
+        color: rgba(31, 41, 51, 0.6);
+      }
+
+      footer {
+        font-size: 0.85rem;
+        color: rgba(31, 41, 51, 0.6);
+        text-align: center;
+      }
+
+      @media (max-width: 640px) {
+        body {
+          padding: 1.5rem 0.75rem;
+        }
+
+        .control-group {
+          flex-direction: column;
+          align-items: stretch;
+        }
+
+        button {
+          width: 100%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <header>
+        <h1>Raspberry Pi 5 Camera Dashboard</h1>
+        <p>Monitor live video, keep tabs on system thermals, and capture still images straight from your Raspberry Pi's USB webcam.</p>
+      </header>
+
+      <section class="card stream">
+        <div class="video-wrapper">
+          <img id="video-feed" src="{{ url_for('video_feed') }}" alt="Live video feed" loading="lazy">
+          <canvas id="draw-overlay" class="overlay" width="640" height="480"></canvas>
+        </div>
+        <div class="controls">
+          <div class="control-group">
+            <button id="capture-btn" type="button">Capture Snapshot</button>
+            <p class="status" id="capture-status">Ready to capture.</p>
+          </div>
+          <div class="control-group">
+            <button id="clear-tracking-btn" type="button" disabled>Clear Tracking</button>
+            <p class="status" id="tracking-status">Draw a rectangle on the video to start tracking.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="metrics">
+        <div class="metric-card">
+          <div class="metric-label">CPU Temperature</div>
+          <div class="metric-value"><span id="cpu-temp">{{ '{:.1f}'.format(cpu_temp) if cpu_temp is not none else '--' }}</span><span class="unit">°C</span></div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">GPU Temperature</div>
+          <div class="metric-value"><span id="gpu-temp">{{ '{:.1f}'.format(gpu_temp) if gpu_temp is not none else '--' }}</span><span class="unit">°C</span></div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Tracking Status</div>
+          <div class="metric-value"><span id="tracking-state">Idle</span></div>
+          <div class="metric-subtext">Matches: <span id="tracking-matches">0</span></div>
+        </div>
+      </section>
+
+      <footer>
+        Captured images are stored on the Pi in the <code>captures/</code> directory.
+      </footer>
+    </div>
+
+    <script>
+      const videoImg = document.getElementById('video-feed');
+      const overlay = document.getElementById('draw-overlay');
+      const overlayCtx = overlay.getContext('2d');
+
+      const cpuEl = document.getElementById('cpu-temp');
+      const gpuEl = document.getElementById('gpu-temp');
+      const statusEl = document.getElementById('capture-status');
+      const captureBtn = document.getElementById('capture-btn');
+      const clearTrackingBtn = document.getElementById('clear-tracking-btn');
+      const trackingStatusEl = document.getElementById('tracking-status');
+      const trackingStateEl = document.getElementById('tracking-state');
+      const trackingMatchesEl = document.getElementById('tracking-matches');
+
+      let drawing = false;
+      let startPoint = null;
+      let trackingStatusHoldUntil = 0;
+
+      function setTrackingStatus(message, holdMs = 0) {
+        trackingStatusEl.textContent = message;
+        trackingStatusHoldUntil = holdMs > 0 ? Date.now() + holdMs : 0;
+      }
+
+      function setOverlaySize() {
+        const rect = videoImg.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) {
+          return;
+        }
+
+        const width = Math.round(rect.width);
+        const height = Math.round(rect.height);
+
+        overlay.width = width;
+        overlay.height = height;
+        overlay.style.width = `${width}px`;
+        overlay.style.height = `${height}px`;
+        overlayCtx.clearRect(0, 0, overlay.width, overlay.height);
+      }
+
+      function getRelativePoint(event) {
+        const rect = overlay.getBoundingClientRect();
+        const x = Math.max(0, Math.min(event.clientX - rect.left, rect.width));
+        const y = Math.max(0, Math.min(event.clientY - rect.top, rect.height));
+        return { x, y };
+      }
+
+      function normalizedRect(start, current) {
+        const x = Math.min(start.x, current.x);
+        const y = Math.min(start.y, current.y);
+        const width = Math.abs(start.x - current.x);
+        const height = Math.abs(start.y - current.y);
+        return { x, y, width, height };
+      }
+
+      function clearOverlay() {
+        overlayCtx.clearRect(0, 0, overlay.width, overlay.height);
+      }
+
+      function renderSelection(start, current) {
+        clearOverlay();
+        const rect = normalizedRect(start, current);
+        overlayCtx.setLineDash([6, 6]);
+        overlayCtx.lineWidth = 2;
+        overlayCtx.strokeStyle = 'rgba(45, 127, 249, 0.9)';
+        overlayCtx.fillStyle = 'rgba(45, 127, 249, 0.2)';
+        overlayCtx.fillRect(rect.x, rect.y, rect.width, rect.height);
+        overlayCtx.strokeRect(rect.x, rect.y, rect.width, rect.height);
+        return rect;
+      }
+
+      function updateTrackingDisplay(tracking) {
+        if (!tracking) {
+          trackingMatchesEl.textContent = '--';
+          trackingStateEl.textContent = 'Idle';
+          if (!trackingStatusHoldUntil || Date.now() > trackingStatusHoldUntil) {
+            trackingStatusEl.textContent = 'Draw a rectangle on the video to start tracking.';
+          }
+          clearTrackingBtn.disabled = true;
+          return;
+        }
+
+        const matches = typeof tracking.matches === 'number' ? tracking.matches : 0;
+        trackingMatchesEl.textContent = matches;
+
+        let label = 'Idle';
+        let message = 'Draw a rectangle on the video to start tracking.';
+
+        if (tracking.active) {
+          label = tracking.found ? 'Locked' : 'Scanning';
+          message = tracking.found ? 'Tracking lock established.' : 'Tracking… searching for features.';
+          clearTrackingBtn.disabled = false;
+        } else {
+          clearTrackingBtn.disabled = true;
+        }
+
+        trackingStateEl.textContent = label;
+
+        if (!trackingStatusHoldUntil || Date.now() > trackingStatusHoldUntil) {
+          trackingStatusEl.textContent = message;
+        }
+      }
+
+      async function refreshMetrics() {
+        try {
+          const response = await fetch('/api/metrics', { cache: 'no-store' });
+          if (!response.ok) throw new Error('Failed to fetch metrics');
+
+          const data = await response.json();
+          cpuEl.textContent = data.cpu_temp !== null && data.cpu_temp !== undefined ? data.cpu_temp.toFixed(1) : '--';
+          gpuEl.textContent = data.gpu_temp !== null && data.gpu_temp !== undefined ? data.gpu_temp.toFixed(1) : '--';
+          updateTrackingDisplay(data.tracking || null);
+        } catch (error) {
+          console.error(error);
+          statusEl.textContent = 'Unable to refresh metrics. Check server logs.';
+          setTrackingStatus('Metrics unavailable. Check server logs.', 2000);
+        }
+      }
+
+      async function captureSnapshot() {
+        captureBtn.disabled = true;
+        statusEl.textContent = 'Capturing…';
+        try {
+          const response = await fetch('/capture', {
+            method: 'POST',
+            headers: { 'Accept': 'application/json' }
+          });
+          const data = await response.json();
+          if (!response.ok || !data.success) {
+            throw new Error(data.message || 'Capture failed');
+          }
+
+          if (data.url) {
+            statusEl.innerHTML = `Saved snapshot: <a href="${data.url}" target="_blank" rel="noopener">${data.filename}</a>`;
+          } else {
+            statusEl.textContent = `Saved snapshot: ${data.filename}`;
+          }
+        } catch (error) {
+          console.error(error);
+          statusEl.textContent = `Capture failed: ${error.message}`;
+        } finally {
+          captureBtn.disabled = false;
+        }
+      }
+
+      async function sendTrackingRequest(rect) {
+        if (!rect) {
+          return;
+        }
+
+        if (rect.width < 12 || rect.height < 12) {
+          setTrackingStatus('Selection too small. Try dragging a larger box.', 2000);
+          return;
+        }
+
+        if (!overlay.width || !overlay.height) {
+          setOverlaySize();
+        }
+
+        if (!overlay.width || !overlay.height) {
+          setTrackingStatus('Video not ready yet. Try again in a moment.', 2000);
+          return;
+        }
+
+        const naturalWidth = videoImg.naturalWidth || 640;
+        const naturalHeight = videoImg.naturalHeight || 480;
+        const scaleX = naturalWidth / overlay.width;
+        const scaleY = naturalHeight / overlay.height;
+
+        const payload = {
+          x: Math.round(rect.x * scaleX),
+          y: Math.round(rect.y * scaleY),
+          width: Math.round(rect.width * scaleX),
+          height: Math.round(rect.height * scaleY)
+        };
+
+        try {
+          const response = await fetch('/tracking/set', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json'
+            },
+            body: JSON.stringify(payload)
+          });
+          const data = await response.json();
+          if (!response.ok || !data.success) {
+            throw new Error(data.message || 'Tracking setup failed');
+          }
+
+          clearTrackingBtn.disabled = false;
+          setTrackingStatus('Tracking initialized. Searching for object…', 2000);
+        } catch (error) {
+          console.error(error);
+          setTrackingStatus(`Unable to start tracking: ${error.message}`, 2500);
+        } finally {
+          refreshMetrics();
+        }
+      }
+
+      async function clearTracking() {
+        clearTrackingBtn.disabled = true;
+        try {
+          const response = await fetch('/tracking/clear', {
+            method: 'POST',
+            headers: { 'Accept': 'application/json' }
+          });
+          if (!response.ok) {
+            throw new Error('Request failed');
+          }
+          setTrackingStatus('Tracking cleared. Draw a new rectangle to begin.', 2000);
+        } catch (error) {
+          console.error(error);
+          setTrackingStatus(`Unable to clear tracking: ${error.message}`, 2500);
+        } finally {
+          refreshMetrics();
+        }
+      }
+
+      function handlePointerDown(event) {
+        if (event.button !== undefined && event.button !== 0) {
+          return;
+        }
+        event.preventDefault();
+        if (!overlay.width || !overlay.height) {
+          setOverlaySize();
+        }
+        drawing = true;
+        startPoint = getRelativePoint(event);
+        overlay.setPointerCapture(event.pointerId);
+        setTrackingStatus('Selecting region…', 1000);
+      }
+
+      function handlePointerMove(event) {
+        if (!drawing) return;
+        event.preventDefault();
+        const current = getRelativePoint(event);
+        renderSelection(startPoint, current);
+      }
+
+      function handlePointerEnd(event) {
+        if (!drawing) return;
+        event.preventDefault();
+        if (event.pointerId !== undefined) {
+          overlay.releasePointerCapture(event.pointerId);
+        }
+        drawing = false;
+        const endPoint = getRelativePoint(event);
+        const rect = normalizedRect(startPoint, endPoint);
+        clearOverlay();
+        sendTrackingRequest(rect);
+      }
+
+      function handlePointerLeave(event) {
+        if (!drawing) return;
+        drawing = false;
+        clearOverlay();
+      }
+
+      overlay.addEventListener('pointerdown', handlePointerDown);
+      overlay.addEventListener('pointermove', handlePointerMove);
+      overlay.addEventListener('pointerup', handlePointerEnd);
+      overlay.addEventListener('pointercancel', handlePointerEnd);
+      overlay.addEventListener('pointerleave', handlePointerLeave);
+
+      captureBtn.addEventListener('click', captureSnapshot);
+      clearTrackingBtn.addEventListener('click', clearTracking);
+
+      if (videoImg.complete) {
+        setOverlaySize();
+      } else {
+        videoImg.addEventListener('load', setOverlaySize, { once: true });
+      }
+      window.addEventListener('resize', setOverlaySize);
+      setTimeout(setOverlaySize, 500);
+
+      refreshMetrics();
+      setInterval(refreshMetrics, 5000);
+    </script>
+  </body>
+</html>

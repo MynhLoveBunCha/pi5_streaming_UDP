@@ -1,0 +1,23 @@
+# Python artifacts
+__pycache__/
+*.py[cod]
+*.so
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+
+# IDE/editor config
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Application data
+captures/
+*.log
+
+# Flask caches
+instance/
+**/__pycache__/
